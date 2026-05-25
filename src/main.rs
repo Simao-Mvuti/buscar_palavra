@@ -1,61 +1,52 @@
-use std::env;
+use colored::*;
+use indicatif::ProgressBar;
 use std::fs::File;
-use std::io::{BufRead, BufReader};
-use std::path::Path;
-
-fn help(erro: String) {
-    println!("Uso: programa <Texto> <Arquivo>");
-    println!("{:?}", erro);
-}
+use std::io::{BufRead};
+use std::io::{BufReader};
+use clap::Parser;
+mod args;
 
 fn main() {
-    let args = env::args().collect::<Vec<String>>();
+    let args = args::Ars::parse();
 
-    let texto_input = match args.get(1) {
-        Some(argumento) => argumento.to_ascii_uppercase(),
-        None => {
-            help(String::from("O texto é obrigatório"));
-            return;
-        }
-    };
+    let buf: Box<dyn BufRead> = match args.arquivo {
+    Some(caminho) => {
+        let arquivo = File::open(caminho).expect(&"Erro ao abrir o arquivo".red());
+        Box::new(BufReader::new(arquivo))
+    }
+    None => {
+        Box::new(BufReader::new(std::io::stdin()))
+    }
+};
 
-    let arquivo_input = match args.get(2) {
-        Some(argumento) => argumento,
-        None => {
-            help(String::from("O Arquivo é obrigatório"));
-            return;
-        }
-    };
+    let texto_input = args.texto.to_ascii_uppercase();
 
-    if texto_input.is_empty() {
-        help(String::from("Texto Vázio"));
+    let resultado = processar_buffer(buf, &texto_input);
+    mostrar_resultado(resultado);
+}
+
+fn mostrar_resultado(resultado: Vec<(usize, String)>) {
+    if resultado.is_empty() {
+        println!("{}", "Nenhum resultado encontrado para a busca.".yellow());
         return;
     }
 
-    let arquivo_path = Path::new(&arquivo_input);
+    let barra = ProgressBar::new_spinner();
 
-    let arquivo = match File::open(arquivo_path) {
-        Ok(file) => file,
-        Err(..) => {
-            help(String::from("Erro ao abri o arquivo"));
-            return;
-        }
-    };
+    for (index, linha) in resultado {
+        barra.tick();
+        barra.println(format!("Linha {}: {}", index + 1, linha.green()));
+    }
+    barra.finish_and_clear();
+}
 
-    let buf = BufReader::new(arquivo);
-
-    let linhas_filtradas = BufRead::lines(buf)
+fn processar_buffer(buf: Box<dyn BufRead>, texto_input: &str) -> Vec<(usize, String)> {
+    buf.lines() 
         .enumerate()
-        .filter_map(|(_index, resultado)| match resultado {
-            Ok(linha) => Some((_index, linha.to_uppercase())),
+        .filter_map(|(index, resultado)| match resultado {
+            Ok(linha) => Some((index, linha.to_uppercase())),
             Err(_) => None,
         })
-        .filter(|(_index, linha)| {
-            linha.contains(&texto_input)
-           
-        });
-
-    for (index, linha) in linhas_filtradas {
-        println!("Linha {}: {}", index + 1, linha);
-    }
+        .filter(|(_index, linha)| linha.contains(texto_input))
+        .collect() 
 }
